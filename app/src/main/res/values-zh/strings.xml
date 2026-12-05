@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">S5Tunnel</string>
+    <string name="subtitle">私有内网访问隧道</string>
+    <string name="version_only">v%1$s</string>
+    <string name="version_with_core">v%1$s (内核 %2$s)</string>
+
+    <string name="label_server_addr">服务端地址（域名或 IP:端口）</string>
+    <string name="hint_server_addr">home.yourdomain.com:3017</string>
+    <string name="label_token">认证密码（Token）</string>
+    <string name="hint_token">服务端未设置密码时可留空</string>
+    <string name="label_local_rules">本地 PAC 规则（可选）</string>
+    <string name="hint_local_rules">192.168.1.0/24&#10;home.arpa</string>
+    <string name="helper_local_rules">留空则完全同步服务端 PAC；支持填写 IP、CIDR、域名或 [proxy]/[direct] 分段。</string>
+    <string name="label_custom_dns">上游 DNS（备用 / 强制）</string>
+    <string name="hint_custom_dns">223.5.5.5, 8.8.8.8</string>
+    <string name="helper_custom_dns">开启“强制使用自定义 DNS”或无法获取系统 DNS 时生效（仅在启用域名分流时使用）。</string>
+    <string name="label_force_custom_dns">强制使用自定义 DNS</string>
+    <string name="label_tls_verify">校验服务端 TLS 证书</string>
+
+    <string name="action_connect">连接</string>
+    <string name="action_disconnect">断开</string>
+
+    <string name="status_stopped">已停止</string>
+    <string name="status_starting">正在拉取 PAC 并启动…</string>
+    <string name="status_running">运行中</string>
+    <string name="status_checking">正在检测服务端连通性…</string>
+    <string name="status_connected">已连接</string>
+    <string name="status_error">启动失败</string>
+
+    <string name="err_auth_short">认证失败（Token 错误）</string>
+    <string name="err_auth_detail">服务端拒绝连接，请检查 Token 或服务端配置</string>
+    <string name="err_cert_short">证书校验失败</string>
+    <string name="err_cert_detail">TLS 证书校验未通过，请检查服务端证书/域名或关闭证书校验</string>
+    <string name="err_tls_short">TLS 握手失败</string>
+    <string name="err_tls_detail">服务端 TLS 握手失败，请检查服务端端口与证书配置</string>
+    <string name="err_timeout_short">连接超时</string>
+    <string name="err_timeout_detail">连接服务端超时，请检查网络、防火墙或服务端地址与端口</string>
+    <string name="err_connect_short">无法连接服务端</string>
+    <string name="err_connect_detail">无法连接到服务端，请检查网络、地址或服务端是否已启动</string>
+
+    <string name="error_server_addr">请输入合法的服务端地址（格式：域名或 IP:端口）</string>
+    <string name="error_custom_dns">请输入合法的 IPv4 DNS 地址（启用强制自定义 DNS 时不能为空）</string>
+    <string name="error_local_rules">本地 PAC 规则语法错误，请检查格式</string>
+    <string name="error_empty_routes">服务端 PAC 与本地规则均未配置任何网段或域名</string>
+    <string name="error_vpn_permission">未获得 VPN 授权</string>
+    <string name="error_tun_create">创建虚拟网卡失败</string>
+    <string name="error_core_start">启动隧道内核失败</string>
+
+    <string name="notification_channel_name">S5Tunnel 隧道服务</string>
+    <string name="notification_channel_desc">展示 S5Tunnel 内网隧道的运行状态</string>
+
+    <string name="mvp_notice">提示：支持 IPv4 TCP 与按服务端/本地 PAC 网段及域名分流，公网直连流量不经过隧道；暂不支持业务 UDP 与 mDNS 局域网发现。</string>
+</resources>

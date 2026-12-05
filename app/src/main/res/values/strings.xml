@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">S5Tunnel</string>
+    <string name="subtitle">Private Network Access Tunnel</string>
+    <string name="version_only">v%1$s</string>
+    <string name="version_with_core">v%1$s (core %2$s)</string>
+
+    <string name="label_server_addr">Server Address (host:port)</string>
+    <string name="hint_server_addr">home.yourdomain.com:3017</string>
+    <string name="label_token">Token</string>
+    <string name="hint_token">Leave empty if server has no token</string>
+    <string name="label_local_rules">Local PAC Rules (Optional)</string>
+    <string name="hint_local_rules">192.168.1.0/24&#10;home.arpa</string>
+    <string name="helper_local_rules">Leave empty to use server PAC only. Supports IPv4, CIDR, domains, or [proxy]/[direct] sections.</string>
+    <string name="label_custom_dns">Upstream DNS (Fallback / Forced)</string>
+    <string name="hint_custom_dns">223.5.5.5, 8.8.8.8</string>
+    <string name="helper_custom_dns">Used when forcing custom DNS or when system DNS is unavailable (effective when domain rules are active).</string>
+    <string name="label_force_custom_dns">Force Custom DNS</string>
+    <string name="label_tls_verify">Verify Server TLS Certificate</string>
+
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+
+    <string name="status_stopped">Stopped</string>
+    <string name="status_starting">Fetching PAC &amp; starting…</string>
+    <string name="status_running">Running</string>
+    <string name="status_checking">Checking server connectivity…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_error">Start Failed</string>
+
+    <string name="err_auth_short">Auth failed (Token)</string>
+    <string name="err_auth_detail">Server rejected the connection. Please check your Token or server configuration.</string>
+    <string name="err_cert_short">Cert verify failed</string>
+    <string name="err_cert_detail">TLS certificate verification failed. Please check server cert/domain or disable TLS verification.</string>
+    <string name="err_tls_short">TLS handshake failed</string>
+    <string name="err_tls_detail">TLS handshake failed. Please check server port and TLS configuration.</string>
+    <string name="err_timeout_short">Connection timed out</string>
+    <string name="err_timeout_detail">Timed out connecting to server. Please check your network, firewall, or server address.</string>
+    <string name="err_connect_short">Cannot connect</string>
+    <string name="err_connect_detail">Unable to connect to server. Please check your network, address, or server status.</string>
+
+    <string name="error_server_addr">Please enter a valid server address in host:port format</string>
+    <string name="error_custom_dns">Please enter valid IPv4 DNS addresses (required when Force Custom DNS is enabled)</string>
+    <string name="error_local_rules">Invalid local PAC rules syntax</string>
+    <string name="error_empty_routes">Neither server PAC nor local rules define any routes or domains</string>
+    <string name="error_vpn_permission">VPN permission was not granted</string>
+    <string name="error_tun_create">Failed to create the virtual network interface</string>
+    <string name="error_core_start">Failed to start the tunnel core</string>
+
+    <string name="notification_channel_name">S5Tunnel Service</string>
+    <string name="notification_channel_desc">Shows S5Tunnel private network VPN status</string>
+
+    <string name="mvp_notice">Note: Supports IPv4 TCP forwarding with server/local PAC subnet and domain routing. Direct public traffic bypasses the tunnel; non-DNS UDP and mDNS discovery are not supported.</string>
+</resources>

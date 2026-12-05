@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#1565C0</color>
+    <color name="status_stopped">#757575</color>
+    <color name="status_connecting">#F57C00</color>
+    <color name="status_connected">#2E7D32</color>
+    <color name="status_error">#C62828</color>
+    <color name="ic_launcher_bg">#1565C0</color>
+</resources>
+
