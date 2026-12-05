@@ -105,25 +105,7 @@ class S5TileService : TileService() {
         tile.icon = Icon.createWithResource(this, R.drawable.ic_vpn_notification)
         tile.label = getString(R.string.app_name)
         tile.state = if (snapshot.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = resolveSubtitle(snapshot.statusCode)
-        }
         tile.updateTile()
-    }
-
-    private fun resolveSubtitle(statusCode: StatusCode): String {
-        return when (statusCode) {
-            StatusCode.STOPPED -> getString(R.string.status_stopped)
-            StatusCode.STARTING -> getString(R.string.status_starting)
-            StatusCode.RUNNING -> getString(R.string.status_running)
-            StatusCode.CONNECTED -> getString(R.string.status_connected)
-            StatusCode.ERR_AUTH -> getString(R.string.err_auth_short)
-            StatusCode.ERR_CERT -> getString(R.string.err_cert_short)
-            StatusCode.ERR_TLS -> getString(R.string.err_tls_short)
-            StatusCode.ERR_TIMEOUT -> getString(R.string.err_timeout_short)
-            StatusCode.ERR_CONNECT -> getString(R.string.err_connect_short)
-            else -> getString(R.string.status_error)
-        }
     }
 
     companion object {
