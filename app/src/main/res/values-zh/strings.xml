@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">S5Tunnel</string>
-    <string name="subtitle">私有内网访问隧道</string>
     <string name="version_only">v%1$s</string>
     <string name="version_with_core">v%1$s (内核 %2$s)</string>
+
+    <string name="section_connection">连接配置</string>
+    <string name="section_advanced">高级选项</string>
 
     <string name="label_server_addr">服务端地址（域名或 IP:端口）</string>
     <string name="hint_server_addr">home.yourdomain.com:3017</string>
@@ -19,6 +21,7 @@
     <string name="label_tls_verify">校验服务端 TLS 证书</string>
 
     <string name="action_connect">连接</string>
+    <string name="action_connecting">正在连接…</string>
     <string name="action_disconnect">断开</string>
 
     <string name="status_stopped">已停止</string>
@@ -49,6 +52,4 @@
 
     <string name="notification_channel_name">S5Tunnel 隧道服务</string>
     <string name="notification_channel_desc">展示 S5Tunnel 内网隧道的运行状态</string>
-
-    <string name="mvp_notice">提示：支持 IPv4 TCP 与按服务端/本地 PAC 网段及域名分流，公网直连流量不经过隧道；暂不支持业务 UDP 与 mDNS 局域网发现。</string>
 </resources>

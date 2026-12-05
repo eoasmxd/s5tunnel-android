@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.S5Tunnel" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#90CAF9</item>
+        <item name="colorPrimary">#DCE1E8</item>
+        <item name="colorOnPrimary">#161A20</item>
     </style>
 </resources>
-

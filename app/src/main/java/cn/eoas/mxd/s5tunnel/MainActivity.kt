@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +14,8 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import cn.eoas.mxd.s5tunnel.databinding.ActivityMainBinding
 import s5core.S5core
 
@@ -19,6 +23,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var configStore: ConfigStore
+    private var advancedExpanded = false
+    private var defaultToggleBgTint: ColorStateList? = null
+    private var defaultToggleTextColors: ColorStateList? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -46,6 +53,11 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        applySystemInsets()
+
+        defaultToggleBgTint = binding.btnToggle.backgroundTintList
+        defaultToggleTextColors = binding.btnToggle.textColors
+
         configStore = ConfigStore(this)
         val saved = configStore.load()
         binding.etServerAddr.setText(saved.serverAddr)
@@ -65,6 +77,10 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.version_with_core, BuildConfig.VERSION_NAME, coreVersion)
         } else {
             getString(R.string.version_only, BuildConfig.VERSION_NAME)
+        }
+
+        binding.layoutAdvancedHeader.setOnClickListener {
+            setAdvancedExpanded(!advancedExpanded)
         }
 
         binding.btnToggle.setOnClickListener {
@@ -93,6 +109,34 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         TunnelState.removeListener(stateListener)
         super.onStop()
+    }
+
+    // 适配 Android 15 强制 Edge-to-Edge 安全区域，避免状态栏、导航栏与软键盘遮挡内容
+    // Apply Android 15 Edge-to-Edge system bar and IME safe-area padding
+    private fun applySystemInsets() {
+        val baseLeft = binding.contentContainer.paddingLeft
+        val baseTop = binding.contentContainer.paddingTop
+        val baseRight = binding.contentContainer.paddingRight
+        val baseBottom = binding.contentContainer.paddingBottom
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.contentContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(
+                baseLeft + insets.left,
+                baseTop + insets.top,
+                baseRight + insets.right,
+                baseBottom + insets.bottom
+            )
+            windowInsets
+        }
+    }
+
+    private fun setAdvancedExpanded(expanded: Boolean) {
+        advancedExpanded = expanded
+        binding.layoutAdvancedContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        binding.ivAdvancedArrow.rotation = if (expanded) 180f else 0f
     }
 
     private fun handleAutoConnect(launchIntent: Intent?) {
@@ -134,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         val rawCustomDns = binding.etCustomDns.text?.toString().orEmpty()
         val normalizedCustomDns = ConfigValidator.normalizeDnsServers(rawCustomDns)
         if (normalizedCustomDns == null || (forceCustomDns && normalizedCustomDns.isEmpty())) {
+            setAdvancedExpanded(true)
             binding.tilCustomDns.error = getString(R.string.error_custom_dns)
             return
         }
@@ -186,10 +231,31 @@ class MainActivity : AppCompatActivity() {
         binding.switchForceCustomDns.isEnabled = editable
         binding.switchTlsVerify.isEnabled = editable
 
-        binding.btnToggle.text = if (snapshot.running) {
-            getString(R.string.action_disconnect)
-        } else {
-            getString(R.string.action_connect)
+        when {
+            snapshot.statusCode == StatusCode.STARTING -> {
+                binding.btnToggle.isEnabled = false
+                binding.btnToggle.text = getString(R.string.action_connecting)
+                binding.btnToggle.backgroundTintList = defaultToggleBgTint
+                defaultToggleTextColors?.let { binding.btnToggle.setTextColor(it) }
+            }
+            snapshot.running -> {
+                binding.btnToggle.isEnabled = true
+                binding.btnToggle.text = getString(R.string.action_disconnect)
+                binding.btnToggle.backgroundTintList = ContextCompat.getColorStateList(this, R.color.button_disconnect)
+                binding.btnToggle.setTextColor(Color.WHITE)
+            }
+            else -> {
+                binding.btnToggle.isEnabled = true
+                binding.btnToggle.text = getString(R.string.action_connect)
+                binding.btnToggle.backgroundTintList = defaultToggleBgTint
+                defaultToggleTextColors?.let { binding.btnToggle.setTextColor(it) }
+            }
+        }
+
+        if (snapshot.statusCode == StatusCode.ERR_INVALID_DNS ||
+            snapshot.statusCode == StatusCode.ERR_LOCAL_RULES
+        ) {
+            setAdvancedExpanded(true)
         }
 
         val (title, detail, dotColorRes) = when (snapshot.statusCode) {

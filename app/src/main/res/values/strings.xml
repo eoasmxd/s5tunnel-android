@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">S5Tunnel</string>
-    <string name="subtitle">Private Network Access Tunnel</string>
     <string name="version_only">v%1$s</string>
     <string name="version_with_core">v%1$s (core %2$s)</string>
+
+    <string name="section_connection">Connection</string>
+    <string name="section_advanced">Advanced Options</string>
 
     <string name="label_server_addr">Server Address (host:port)</string>
     <string name="hint_server_addr">home.yourdomain.com:3017</string>
@@ -19,6 +21,7 @@
     <string name="label_tls_verify">Verify Server TLS Certificate</string>
 
     <string name="action_connect">Connect</string>
+    <string name="action_connecting">Connecting…</string>
     <string name="action_disconnect">Disconnect</string>
 
     <string name="status_stopped">Stopped</string>
@@ -49,6 +52,4 @@
 
     <string name="notification_channel_name">S5Tunnel Service</string>
     <string name="notification_channel_desc">Shows S5Tunnel private network VPN status</string>
-
-    <string name="mvp_notice">Note: Supports IPv4 TCP forwarding with server/local PAC subnet and domain routing. Direct public traffic bypasses the tunnel; non-DNS UDP and mDNS discovery are not supported.</string>
 </resources>

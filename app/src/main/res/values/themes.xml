@@ -2,6 +2,6 @@
 <resources>
     <style name="Theme.S5Tunnel" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
     </style>
 </resources>
-
