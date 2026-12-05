@@ -67,17 +67,7 @@ class MainActivity : AppCompatActivity() {
         binding.switchForceCustomDns.isChecked = saved.forceCustomDns
         binding.switchTlsVerify.isChecked = saved.tlsVerify
 
-        val coreVersion = try {
-            S5core.version()
-        } catch (e: Throwable) {
-            Log.w(TAG, "Failed to read s5core version", e)
-            ""
-        }
-        binding.tvVersion.text = if (coreVersion.isNotEmpty()) {
-            getString(R.string.version_with_core, BuildConfig.VERSION_NAME, coreVersion)
-        } else {
-            getString(R.string.version_only, BuildConfig.VERSION_NAME)
-        }
+        binding.tvVersion.text = getString(R.string.version_only, BuildConfig.VERSION_NAME)
 
         binding.layoutAdvancedHeader.setOnClickListener {
             setAdvancedExpanded(!advancedExpanded)

@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">S5Tunnel</string>
     <string name="version_only">v%1$s</string>
-    <string name="version_with_core">v%1$s (core %2$s)</string>
 
     <string name="section_connection">Connection</string>
     <string name="section_advanced">Advanced Options</string>
