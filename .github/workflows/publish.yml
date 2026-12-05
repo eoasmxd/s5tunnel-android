@@ -19,7 +19,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
       - name: Setup Java
@@ -64,13 +64,13 @@ jobs:
           gomobile bind -v -target=android/arm64,android/arm -androidapi 26 -ldflags "-s -w" -o ../app/libs/s5core.aar .
 
       - name: Prepare Release Keystore
-        if: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
-        run: |
-          KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
-          echo "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" | base64 --decode > "$KEYSTORE_FILE"
-          echo "S5T_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+        if: env.SIGNING_KEYSTORE_BASE64 != ''
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          echo "S5T_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
       - name: Build Release APK
         env:
