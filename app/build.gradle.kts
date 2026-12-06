@@ -70,6 +70,10 @@ android {
     }
 }
 
+base {
+    archivesName.set("s5tunnel-v${android.defaultConfig.versionName}")
+}
+
 androidComponents {
     beforeVariants { variantBuilder ->
         variantBuilder.enableAndroidTest = false

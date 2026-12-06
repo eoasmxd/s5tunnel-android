@@ -1,9 +1,6 @@
 name: Validate
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
@@ -71,4 +68,5 @@ jobs:
         with:
           name: s5tunnel-android-debug
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 1
 
