@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 	"gvisor.dev/gvisor/pkg/waiter"
@@ -28,8 +27,6 @@ const (
 	dnsConnIdleTimeout = 5 * time.Second
 	defaultUpstreamDNS = "223.5.5.5,8.8.8.8"
 )
-
-var virtualDNSAddr = tcpip.AddrFrom4([4]byte{10, 254, 0, 1})
 
 type dnsResolver struct {
 	mu        sync.RWMutex
@@ -61,13 +58,14 @@ func (r *dnsResolver) snapshotUpstreams() []string {
 	return servers
 }
 
+// handleUDPForwarderRequest 接管进入 TUN 的 UDP 53 DNS 请求，其余 UDP 交由协议栈返回端口不可达。
+// handleUDPForwarderRequest handles incoming TUN UDP port 53 DNS requests and lets the stack reply with port unreachable for other UDP traffic.
 func (e *tunnelEngine) handleUDPForwarderRequest(request *udp.ForwarderRequest) bool {
 	if e.isStopped() || e.dns == nil {
 		return false
 	}
 
-	id := request.ID()
-	if id.LocalPort != dnsPort || id.LocalAddress != virtualDNSAddr {
+	if request.ID().LocalPort != dnsPort {
 		return false
 	}
 
@@ -276,4 +274,3 @@ func normalizeDNSAddr(raw string) string {
 	}
 	return net.JoinHostPort(ip.String(), strconv.Itoa(port))
 }
-
