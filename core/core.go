@@ -246,14 +246,9 @@ func newTunnelEngine(
 		closeFD = func() {}
 	}
 
-	transportProtocols := []stack.TransportProtocolFactory{tcp.NewProtocol}
-	if session.fakeIPs != nil {
-		transportProtocols = append(transportProtocols, udp.NewProtocol)
-	}
-
 	netStack := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol},
-		TransportProtocols: transportProtocols,
+		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
 
 	moderateOpt := tcpip.TCPModerateReceiveBufferOption(true)
