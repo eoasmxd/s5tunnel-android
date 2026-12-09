@@ -3,6 +3,9 @@ name: Publish
 on:
   workflow_dispatch:
 
+env:
+  GOPRIVATE: github.com/eoasmxd/s5tunnel
+
 jobs:
   release-apk:
     name: Build & Release Android APK
