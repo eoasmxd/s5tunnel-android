@@ -3,7 +3,7 @@ module github.com/eoasmxd/s5tunnel-android/core
 go 1.27.3
 
 require (
-	github.com/eoasmxd/s5tunnel v1.0.3
+	github.com/eoasmxd/s5tunnel v1.0.5
 	gvisor.dev/gvisor v0.0.0-20261205071639-ac837ce5415c
 )
 

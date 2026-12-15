@@ -17,6 +17,8 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import s5core.S5core
 import s5core.StatusCallback
 import java.net.Inet4Address
@@ -34,7 +36,7 @@ class S5VpnService : VpnService() {
     private var stopping = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    private val statusCallback = StatusCallback { running, message ->
+    private val statusCallback = StatusCallback { running, message, serversJson ->
         if (!running) {
             if (!stopping) {
                 publishState(false, StatusCode.STOPPED)
@@ -43,8 +45,9 @@ class S5VpnService : VpnService() {
         }
 
         val statusCode = mapCoreStatusCode(message, fallback = StatusCode.RUNNING)
-        Log.i(TAG, "Core state changed: running=true status=${statusCode.name}")
-        publishState(true, statusCode)
+        val serverStatuses = TunnelState.parseServerStatuses(serversJson)
+        Log.i(TAG, "Core state changed: running=true status=${statusCode.name} servers=${serverStatuses.size}")
+        publishState(true, statusCode, serverStatuses)
         notificationManager.notify(NOTIFICATION_ID, buildNotification(TunnelState.current()))
     }
 
@@ -89,7 +92,9 @@ class S5VpnService : VpnService() {
         stopping = true
         unregisterNetworkCallback()
         S5core.stop()
-        publishState(false, StatusCode.STOPPED)
+        if (TunnelState.current().running) {
+            publishState(false, StatusCode.STOPPED)
+        }
         tunnelExecutor.shutdown()
         Log.i(TAG, "VPN service destroyed")
         super.onDestroy()
@@ -97,10 +102,42 @@ class S5VpnService : VpnService() {
 
     private fun startTunnel() {
         val config = configStore.load()
-        val serverAddr = ConfigValidator.normalizeServerAddr(config.serverAddr)
-        if (serverAddr == null) {
-            Log.e(TAG, "Invalid server address in stored config")
-            failStart(StatusCode.ERR_INVALID_SERVER)
+        val enabledServers = config.servers.filter { it.enabled }
+        if (enabledServers.isEmpty()) {
+            Log.e(TAG, "No enabled server configured")
+            failStart(StatusCode.ERR_NO_SERVERS)
+            return
+        }
+
+        val serverArray = JSONArray()
+        val seenNames = HashSet<String>(enabledServers.size)
+        for (server in enabledServers) {
+            val trimmedName = server.name.trim()
+            if (!ConfigValidator.isValidServerName(trimmedName) || !seenNames.add(trimmedName)) {
+                Log.e(TAG, "Invalid or duplicate server name in stored config: ${server.name}")
+                failStart(StatusCode.ERR_INVALID_SERVER)
+                return
+            }
+            val normalizedAddr = ConfigValidator.normalizeServerAddr(server.serverAddr)
+            if (normalizedAddr == null) {
+                Log.e(TAG, "Invalid server address in stored config: ${server.serverAddr}")
+                failStart(StatusCode.ERR_INVALID_SERVER)
+                return
+            }
+            serverArray.put(
+                JSONObject()
+                    .put("name", trimmedName)
+                    .put("server_addr", normalizedAddr)
+                    .put("token", server.token)
+                    .put("tls_verify", server.tlsVerify)
+                    .put("priority", server.priority)
+            )
+        }
+
+        val normalizedProbeInterval = ConfigValidator.normalizeProbeInterval(config.probeInterval)
+        if (config.failThreshold < 1 || normalizedProbeInterval == null) {
+            Log.e(TAG, "Invalid health check config")
+            failStart(StatusCode.ERR_INVALID_CONFIG)
             return
         }
 
@@ -111,18 +148,26 @@ class S5VpnService : VpnService() {
             return
         }
 
+        val configJson = JSONObject()
+            .put("servers", serverArray)
+            .put("local_rules", config.localRules)
+            .put("fail_threshold", config.failThreshold)
+            .put("probe_interval", normalizedProbeInterval)
+            .toString()
+
         val plan = try {
-            S5core.preparePlan(serverAddr, config.token, config.tlsVerify, config.localRules)
+            S5core.preparePlan(configJson)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to prepare tunnel route plan", e)
             failStart(StatusCode.ERR_CONNECT)
             return
         }
 
+        val preparedServerStatuses = TunnelState.parseServerStatuses(plan.serversJson)
         if (plan.statusCode.isNotEmpty()) {
             val statusCode = mapCoreStatusCode(plan.statusCode, fallback = StatusCode.ERR_CONNECT)
             Log.e(TAG, "Prepare plan rejected: code=${plan.statusCode}")
-            failStart(statusCode)
+            failStart(statusCode, preparedServerStatuses)
             return
         }
 
@@ -156,13 +201,13 @@ class S5VpnService : VpnService() {
             builder.establish()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to establish TUN interface", e)
-            failStart(StatusCode.ERR_TUN_CREATE)
+            failStart(StatusCode.ERR_TUN_CREATE, preparedServerStatuses)
             return
         }
 
         if (tunInterface == null) {
             Log.e(TAG, "VpnService.Builder.establish returned null")
-            failStart(StatusCode.ERR_VPN_PERMISSION)
+            failStart(StatusCode.ERR_VPN_PERMISSION, preparedServerStatuses)
             return
         }
 
@@ -178,11 +223,11 @@ class S5VpnService : VpnService() {
             }
             Log.i(
                 TAG,
-                "Tunnel started: server=$serverAddr enableDns=${plan.enableDns} forceCustomDns=${config.forceCustomDns}"
+                "Tunnel started: servers=${enabledServers.size} enableDns=${plan.enableDns} forceCustomDns=${config.forceCustomDns}"
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start s5core", e)
-            failStart(StatusCode.ERR_CORE_START)
+            failStart(StatusCode.ERR_CORE_START, preparedServerStatuses)
         }
     }
 
@@ -196,16 +241,21 @@ class S5VpnService : VpnService() {
         Log.i(TAG, "Tunnel stopped")
     }
 
-    private fun failStart(code: StatusCode) {
+    private fun failStart(code: StatusCode, serverStatuses: List<ServerRuntimeStatus> = emptyList()) {
+        stopping = true
         unregisterNetworkCallback()
         S5core.stop()
-        publishState(false, code)
+        publishState(false, code, serverStatuses)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun publishState(running: Boolean, statusCode: StatusCode) {
-        TunnelState.update(running, statusCode)
+    private fun publishState(
+        running: Boolean,
+        statusCode: StatusCode,
+        serverStatuses: List<ServerRuntimeStatus> = emptyList()
+    ) {
+        TunnelState.update(running, statusCode, serverStatuses)
         S5TileService.requestUpdate(this)
     }
 
@@ -325,6 +375,7 @@ class S5VpnService : VpnService() {
             CORE_STATUS_ERR_TIMEOUT -> StatusCode.ERR_TIMEOUT
             CORE_STATUS_ERR_CONNECT -> StatusCode.ERR_CONNECT
             CORE_STATUS_ERR_INVALID_SERVER -> StatusCode.ERR_INVALID_SERVER
+            CORE_STATUS_ERR_INVALID_CONFIG -> StatusCode.ERR_INVALID_CONFIG
             CORE_STATUS_ERR_LOCAL_RULES -> StatusCode.ERR_LOCAL_RULES
             CORE_STATUS_ERR_EMPTY_ROUTES -> StatusCode.ERR_EMPTY_ROUTES
             else -> fallback
@@ -359,7 +410,14 @@ class S5VpnService : VpnService() {
     private fun buildNotification(snapshot: TunnelState.Snapshot): Notification {
         val statusText = when (snapshot.statusCode) {
             StatusCode.STARTING -> getString(R.string.status_starting)
-            StatusCode.CONNECTED -> getString(R.string.status_connected)
+            StatusCode.CONNECTED -> {
+                if (snapshot.serverStatuses.size > 1) {
+                    val onlineCount = snapshot.serverStatuses.count { it.alive }
+                    getString(R.string.status_connected_summary, onlineCount, snapshot.serverStatuses.size)
+                } else {
+                    getString(R.string.status_connected)
+                }
+            }
             StatusCode.ERR_AUTH -> getString(R.string.err_auth_short)
             StatusCode.ERR_CERT -> getString(R.string.err_cert_short)
             StatusCode.ERR_TLS -> getString(R.string.err_tls_short)
@@ -411,6 +469,7 @@ class S5VpnService : VpnService() {
         private const val CORE_STATUS_ERR_TIMEOUT = "err_timeout"
         private const val CORE_STATUS_ERR_CONNECT = "err_connect"
         private const val CORE_STATUS_ERR_INVALID_SERVER = "err_invalid_server"
+        private const val CORE_STATUS_ERR_INVALID_CONFIG = "err_invalid_config"
         private const val CORE_STATUS_ERR_LOCAL_RULES = "err_local_rules"
         private const val CORE_STATUS_ERR_EMPTY_ROUTES = "err_empty_routes"
 

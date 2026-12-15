@@ -1,20 +1,87 @@
 package cn.eoas.mxd.s5tunnel
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.util.UUID
+
+data class ServerConfig(
+    val id: String = UUID.randomUUID().toString(),
+    val enabled: Boolean = true,
+    val name: String,
+    val serverAddr: String,
+    val token: String = "",
+    val tlsVerify: Boolean = false,
+    val priority: Int = ConfigStore.DEFAULT_SERVER_PRIORITY
+)
 
 data class TunnelConfig(
-    val serverAddr: String,
-    val token: String,
+    val servers: List<ServerConfig>,
     val localRules: String,
-    val tlsVerify: Boolean,
     val customDns: String,
-    val forceCustomDns: Boolean
+    val forceCustomDns: Boolean,
+    val failThreshold: Int,
+    val probeInterval: String
 )
 
 object ConfigValidator {
+
+    private const val MIN_PROBE_INTERVAL_SECONDS = 10L
+    private const val MAX_PROBE_INTERVAL_SECONDS = 86400L
+    private val durationSegmentRegex = Regex("(\\d+)([smh])")
+
+    fun isValidServerName(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            return false
+        }
+        return !trimmed.any { it.isWhitespace() || it == '/' || it == '[' || it == ']' }
+    }
+
+    fun normalizeFailThreshold(raw: String): Int? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            return ConfigStore.DEFAULT_FAIL_THRESHOLD
+        }
+        val value = trimmed.toIntOrNull() ?: return null
+        return if (value >= 1) value else null
+    }
+
+    fun normalizeProbeInterval(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            return ConfigStore.DEFAULT_PROBE_INTERVAL
+        }
+        val pureSeconds = trimmed.toLongOrNull()
+        if (pureSeconds != null) {
+            return if (pureSeconds in MIN_PROBE_INTERVAL_SECONDS..MAX_PROBE_INTERVAL_SECONDS) trimmed else null
+        }
+
+        var position = 0
+        var totalSeconds = 0L
+        while (position < trimmed.length) {
+            val match = durationSegmentRegex.matchAt(trimmed, position) ?: return null
+            val amount = match.groupValues[1].toLongOrNull() ?: return null
+            val multiplier = when (match.groupValues[2]) {
+                "s" -> 1L
+                "m" -> 60L
+                "h" -> 3600L
+                else -> return null
+            }
+            if (amount > MAX_PROBE_INTERVAL_SECONDS / multiplier) {
+                return null
+            }
+            totalSeconds += amount * multiplier
+            if (totalSeconds > MAX_PROBE_INTERVAL_SECONDS) {
+                return null
+            }
+            position = match.range.last + 1
+        }
+        return if (totalSeconds in MIN_PROBE_INTERVAL_SECONDS..MAX_PROBE_INTERVAL_SECONDS) trimmed else null
+    }
 
     fun normalizeServerAddr(raw: String): String? {
         val trimmed = raw.trim()
@@ -137,35 +204,94 @@ class ConfigStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): TunnelConfig {
+        val servers = parseServers(prefs.getString(KEY_SERVERS_JSON, "[]") ?: "[]")
+        val failThreshold = prefs.getInt(KEY_FAIL_THRESHOLD, DEFAULT_FAIL_THRESHOLD)
+            .let { if (it >= 1) it else DEFAULT_FAIL_THRESHOLD }
+        val probeInterval = prefs.getString(KEY_PROBE_INTERVAL, DEFAULT_PROBE_INTERVAL)
+            ?.takeIf { ConfigValidator.normalizeProbeInterval(it) != null }
+            ?: DEFAULT_PROBE_INTERVAL
+
         return TunnelConfig(
-            serverAddr = prefs.getString(KEY_SERVER_ADDR, "") ?: "",
-            token = prefs.getString(KEY_TOKEN, "") ?: "",
+            servers = servers,
             localRules = prefs.getString(KEY_LOCAL_RULES, "") ?: "",
-            tlsVerify = prefs.getBoolean(KEY_TLS_VERIFY, false),
             customDns = prefs.getString(KEY_CUSTOM_DNS, DEFAULT_DNS) ?: DEFAULT_DNS,
-            forceCustomDns = prefs.getBoolean(KEY_FORCE_CUSTOM_DNS, false)
+            forceCustomDns = prefs.getBoolean(KEY_FORCE_CUSTOM_DNS, false),
+            failThreshold = failThreshold,
+            probeInterval = probeInterval
         )
     }
 
     fun save(config: TunnelConfig) {
         prefs.edit()
-            .putString(KEY_SERVER_ADDR, config.serverAddr.trim())
-            .putString(KEY_TOKEN, config.token)
+            .putString(KEY_SERVERS_JSON, encodeServersJson(config.servers))
             .putString(KEY_LOCAL_RULES, config.localRules.trim())
-            .putBoolean(KEY_TLS_VERIFY, config.tlsVerify)
             .putString(KEY_CUSTOM_DNS, config.customDns.trim())
             .putBoolean(KEY_FORCE_CUSTOM_DNS, config.forceCustomDns)
+            .putInt(KEY_FAIL_THRESHOLD, config.failThreshold.coerceAtLeast(1))
+            .putString(KEY_PROBE_INTERVAL, config.probeInterval.trim().ifEmpty { DEFAULT_PROBE_INTERVAL })
             .apply()
+    }
+
+    fun saveServers(servers: List<ServerConfig>) {
+        prefs.edit()
+            .putString(KEY_SERVERS_JSON, encodeServersJson(servers))
+            .apply()
+    }
+
+    private fun encodeServersJson(servers: List<ServerConfig>): String {
+        val jsonArray = JSONArray()
+        for (server in servers) {
+            val serverJson = JSONObject()
+                .put("id", server.id)
+                .put("enabled", server.enabled)
+                .put("name", server.name.trim())
+                .put("server_addr", server.serverAddr.trim())
+                .put("token", server.token)
+                .put("tls_verify", server.tlsVerify)
+                .put("priority", server.priority)
+            jsonArray.put(serverJson)
+        }
+        return jsonArray.toString()
+    }
+
+    private fun parseServers(rawJson: String): List<ServerConfig> {
+        return try {
+            val jsonArray = JSONArray(rawJson)
+            val servers = ArrayList<ServerConfig>(jsonArray.length())
+            for (index in 0 until jsonArray.length()) {
+                val serverJson = jsonArray.optJSONObject(index) ?: continue
+                val id = serverJson.optString("id").ifBlank { UUID.randomUUID().toString() }
+                val name = serverJson.optString("name")
+                val serverAddr = serverJson.optString("server_addr")
+                servers.add(
+                    ServerConfig(
+                        id = id,
+                        enabled = serverJson.optBoolean("enabled", true),
+                        name = name,
+                        serverAddr = serverAddr,
+                        token = serverJson.optString("token"),
+                        tlsVerify = serverJson.optBoolean("tls_verify", false),
+                        priority = serverJson.optInt("priority", DEFAULT_SERVER_PRIORITY)
+                    )
+                )
+            }
+            servers
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     companion object {
         private const val PREFS_NAME = "s5tunnel_prefs"
-        private const val KEY_SERVER_ADDR = "server_addr"
-        private const val KEY_TOKEN = "token"
+        private const val KEY_SERVERS_JSON = "servers_json"
         private const val KEY_LOCAL_RULES = "local_rules"
-        private const val KEY_TLS_VERIFY = "tls_verify"
         private const val KEY_CUSTOM_DNS = "custom_dns"
         private const val KEY_FORCE_CUSTOM_DNS = "force_custom_dns"
+        private const val KEY_FAIL_THRESHOLD = "fail_threshold"
+        private const val KEY_PROBE_INTERVAL = "probe_interval"
         const val DEFAULT_DNS = "223.5.5.5, 8.8.8.8"
+        const val DEFAULT_SERVER_PRIORITY = 10
+        const val DEFAULT_FAIL_THRESHOLD = 10
+        const val DEFAULT_PROBE_INTERVAL = "5m"
     }
 }
