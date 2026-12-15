@@ -187,10 +187,7 @@ class MainActivity : AppCompatActivity() {
             dialogBinding.etDialogName.setText(existing.name)
             dialogBinding.etDialogServerAddr.setText(existing.serverAddr)
             dialogBinding.etDialogToken.setText(existing.token)
-            dialogBinding.etDialogPriority.setText(existing.priority.toString())
             dialogBinding.switchDialogTlsVerify.isChecked = existing.tlsVerify
-        } else {
-            dialogBinding.etDialogPriority.setText(ConfigStore.DEFAULT_SERVER_PRIORITY.toString())
         }
 
         val builder = MaterialAlertDialogBuilder(this)
@@ -219,7 +216,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 dialogBinding.tilDialogName.error = null
                 dialogBinding.tilDialogServerAddr.error = null
-                dialogBinding.tilDialogPriority.error = null
 
                 val rawName = dialogBinding.etDialogName.text?.toString().orEmpty()
                 val trimmedName = rawName.trim()
@@ -239,21 +235,13 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                val rawPriority = dialogBinding.etDialogPriority.text?.toString()?.trim().orEmpty()
-                val priority = if (rawPriority.isEmpty()) ConfigStore.DEFAULT_SERVER_PRIORITY else rawPriority.toIntOrNull()
-                if (priority == null) {
-                    dialogBinding.tilDialogPriority.error = getString(R.string.error_server_priority)
-                    return@setOnClickListener
-                }
-
                 val updated = ServerConfig(
                     id = existing?.id ?: ServerConfig(name = trimmedName, serverAddr = normalizedAddr).id,
                     enabled = existing?.enabled ?: true,
                     name = trimmedName,
                     serverAddr = normalizedAddr,
                     token = dialogBinding.etDialogToken.text?.toString().orEmpty(),
-                    tlsVerify = dialogBinding.switchDialogTlsVerify.isChecked,
-                    priority = priority
+                    tlsVerify = dialogBinding.switchDialogTlsVerify.isChecked
                 )
 
                 if (existing == null) {
@@ -291,22 +279,41 @@ class MainActivity : AppCompatActivity() {
         val statusByName = latestSnapshot.serverStatuses.associateBy { it.name }
         binding.layoutServerList.removeAllViews()
 
-        for (server in servers) {
+        val showMoveActions = editable && servers.size > 1
+        for ((index, server) in servers.withIndex()) {
             val itemBinding = ItemServerBinding.inflate(layoutInflater, binding.layoutServerList, false)
-            itemBinding.tvServerTitle.text = getString(R.string.server_title_format, server.name, server.priority)
+            itemBinding.tvServerTitle.text = server.name
 
             val runtimeStatus = statusByName[server.name]
             val (dotColorRes, subtitle) = resolveServerDisplay(server, runtimeStatus)
             itemBinding.viewServerDot.backgroundTintList = ContextCompat.getColorStateList(this, dotColorRes)
             itemBinding.tvServerSubtitle.text = subtitle
 
+            if (showMoveActions) {
+                val canMoveUp = index > 0
+                val canMoveDown = index < servers.lastIndex
+                itemBinding.layoutMoveActions.visibility = View.VISIBLE
+                itemBinding.btnMoveUp.isEnabled = canMoveUp
+                itemBinding.btnMoveUp.alpha = if (canMoveUp) 1f else 0.3f
+                itemBinding.btnMoveUp.setOnClickListener {
+                    moveServer(index, index - 1)
+                }
+                itemBinding.btnMoveDown.isEnabled = canMoveDown
+                itemBinding.btnMoveDown.alpha = if (canMoveDown) 1f else 0.3f
+                itemBinding.btnMoveDown.setOnClickListener {
+                    moveServer(index, index + 1)
+                }
+            } else {
+                itemBinding.layoutMoveActions.visibility = View.GONE
+            }
+
             itemBinding.switchServerEnabled.setOnCheckedChangeListener(null)
             itemBinding.switchServerEnabled.isChecked = server.enabled
             itemBinding.switchServerEnabled.isEnabled = editable
             itemBinding.switchServerEnabled.setOnCheckedChangeListener { _, isChecked ->
-                val index = servers.indexOfFirst { it.id == server.id }
-                if (index >= 0) {
-                    servers[index] = servers[index].copy(enabled = isChecked)
+                val currentIndex = servers.indexOfFirst { it.id == server.id }
+                if (currentIndex >= 0) {
+                    servers[currentIndex] = servers[currentIndex].copy(enabled = isChecked)
                     binding.tvServerListError.visibility = View.GONE
                     configStore.saveServers(servers.toList())
                     renderServerList()
@@ -325,6 +332,16 @@ class MainActivity : AppCompatActivity() {
 
             binding.layoutServerList.addView(itemBinding.root)
         }
+    }
+
+    private fun moveServer(fromIndex: Int, toIndex: Int) {
+        if (latestSnapshot.running || fromIndex !in servers.indices || toIndex !in servers.indices || fromIndex == toIndex) {
+            return
+        }
+        val item = servers.removeAt(fromIndex)
+        servers.add(toIndex, item)
+        configStore.saveServers(servers.toList())
+        renderServerList()
     }
 
     private fun resolveServerDisplay(
