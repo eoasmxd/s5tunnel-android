@@ -45,9 +45,12 @@ class S5TileService : TileService() {
         }
 
         val config = ConfigStore(this).load()
-        val serverAddr = ConfigValidator.normalizeServerAddr(config.serverAddr)
+        val enabledServers = config.servers.filter { it.enabled }
         val customDns = ConfigValidator.normalizeDnsServers(config.customDns)
-        if (serverAddr == null || customDns == null || (config.forceCustomDns && customDns.isEmpty())) {
+        val probeIntervalValid = ConfigValidator.normalizeProbeInterval(config.probeInterval) != null
+        val serversValid = enabledServers.isNotEmpty() &&
+            hasValidUniqueServers(enabledServers)
+        if (!serversValid || config.failThreshold < 1 || !probeIntervalValid || customDns == null || (config.forceCustomDns && customDns.isEmpty())) {
             Log.i(TAG, "Tile clicked: incomplete config, opening MainActivity")
             openMainActivity(autoConnect = false)
             return
@@ -74,6 +77,20 @@ class S5TileService : TileService() {
         if (!coreRunning && current.running && current.statusCode != StatusCode.STARTING) {
             TunnelState.update(false, StatusCode.STOPPED)
         }
+    }
+
+    private fun hasValidUniqueServers(servers: List<ServerConfig>): Boolean {
+        val seenNames = HashSet<String>(servers.size)
+        for (server in servers) {
+            val trimmedName = server.name.trim()
+            if (!ConfigValidator.isValidServerName(trimmedName) || !seenNames.add(trimmedName)) {
+                return false
+            }
+            if (ConfigValidator.normalizeServerAddr(server.serverAddr) == null) {
+                return false
+            }
+        }
+        return true
     }
 
     private fun openMainActivity(autoConnect: Boolean) {

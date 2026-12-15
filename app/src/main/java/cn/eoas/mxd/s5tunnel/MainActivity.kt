@@ -12,17 +12,24 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import cn.eoas.mxd.s5tunnel.databinding.ActivityMainBinding
+import cn.eoas.mxd.s5tunnel.databinding.DialogServerEditBinding
+import cn.eoas.mxd.s5tunnel.databinding.ItemServerBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import s5core.S5core
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var configStore: ConfigStore
+    private val servers = mutableListOf<ServerConfig>()
+    private var latestSnapshot = TunnelState.current()
+    private var serverEditDialog: AlertDialog? = null
     private var advancedExpanded = false
     private var defaultToggleBgTint: ColorStateList? = null
     private var defaultToggleTextColors: ColorStateList? = null
@@ -60,14 +67,19 @@ class MainActivity : AppCompatActivity() {
 
         configStore = ConfigStore(this)
         val saved = configStore.load()
-        binding.etServerAddr.setText(saved.serverAddr)
-        binding.etToken.setText(saved.token)
+        servers.clear()
+        servers.addAll(saved.servers)
         binding.etLocalRules.setText(saved.localRules)
         binding.etCustomDns.setText(saved.customDns)
+        binding.etFailThreshold.setText(saved.failThreshold.toString())
+        binding.etProbeInterval.setText(saved.probeInterval)
         binding.switchForceCustomDns.isChecked = saved.forceCustomDns
-        binding.switchTlsVerify.isChecked = saved.tlsVerify
 
         binding.tvVersion.text = getString(R.string.version_only, BuildConfig.VERSION_NAME)
+
+        binding.btnAddServer.setOnClickListener {
+            showServerEditDialog(null)
+        }
 
         binding.layoutAdvancedHeader.setOnClickListener {
             setAdvancedExpanded(!advancedExpanded)
@@ -81,6 +93,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        renderServerList()
         handleAutoConnect(intent)
     }
 
@@ -99,6 +112,12 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         TunnelState.removeListener(stateListener)
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        serverEditDialog?.dismiss()
+        serverEditDialog = null
+        super.onDestroy()
     }
 
     // 适配 Android 15 强制 Edge-to-Edge 安全区域，避免状态栏、导航栏与软键盘遮挡内容
@@ -149,18 +168,220 @@ class MainActivity : AppCompatActivity() {
         val current = TunnelState.current()
         if (!coreRunning && current.running && current.statusCode != StatusCode.STARTING) {
             TunnelState.update(false, StatusCode.STOPPED)
+        } else if (coreRunning && current.running && current.statusCode != StatusCode.STARTING && current.serverStatuses.isEmpty()) {
+            val serverStatuses = try {
+                TunnelState.parseServerStatuses(S5core.getServerStatusesJson())
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            TunnelState.updateServerStatusesIfEmpty(serverStatuses)
+        }
+    }
+
+    private fun showServerEditDialog(existing: ServerConfig?) {
+        if (latestSnapshot.running) {
+            return
+        }
+        val dialogBinding = DialogServerEditBinding.inflate(layoutInflater)
+        if (existing != null) {
+            dialogBinding.etDialogName.setText(existing.name)
+            dialogBinding.etDialogServerAddr.setText(existing.serverAddr)
+            dialogBinding.etDialogToken.setText(existing.token)
+            dialogBinding.etDialogPriority.setText(existing.priority.toString())
+            dialogBinding.switchDialogTlsVerify.isChecked = existing.tlsVerify
+        } else {
+            dialogBinding.etDialogPriority.setText(ConfigStore.DEFAULT_SERVER_PRIORITY.toString())
+        }
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(if (existing == null) R.string.dialog_add_server_title else R.string.dialog_edit_server_title)
+            .setView(dialogBinding.root)
+            .setPositiveButton(R.string.action_save, null)
+            .setNegativeButton(R.string.action_cancel, null)
+
+        if (existing != null) {
+            builder.setNeutralButton(R.string.action_delete) { _, _ ->
+                if (latestSnapshot.running) {
+                    return@setNeutralButton
+                }
+                servers.removeAll { it.id == existing.id }
+                configStore.saveServers(servers.toList())
+                renderServerList()
+            }
+        }
+
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (latestSnapshot.running) {
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                dialogBinding.tilDialogName.error = null
+                dialogBinding.tilDialogServerAddr.error = null
+                dialogBinding.tilDialogPriority.error = null
+
+                val rawName = dialogBinding.etDialogName.text?.toString().orEmpty()
+                val trimmedName = rawName.trim()
+                if (!ConfigValidator.isValidServerName(trimmedName)) {
+                    dialogBinding.tilDialogName.error = getString(R.string.error_server_name)
+                    return@setOnClickListener
+                }
+                if (servers.any { it.id != existing?.id && it.name.trim() == trimmedName }) {
+                    dialogBinding.tilDialogName.error = getString(R.string.error_duplicate_server_name)
+                    return@setOnClickListener
+                }
+
+                val rawAddr = dialogBinding.etDialogServerAddr.text?.toString().orEmpty()
+                val normalizedAddr = ConfigValidator.normalizeServerAddr(rawAddr)
+                if (normalizedAddr == null) {
+                    dialogBinding.tilDialogServerAddr.error = getString(R.string.error_server_addr)
+                    return@setOnClickListener
+                }
+
+                val rawPriority = dialogBinding.etDialogPriority.text?.toString()?.trim().orEmpty()
+                val priority = if (rawPriority.isEmpty()) ConfigStore.DEFAULT_SERVER_PRIORITY else rawPriority.toIntOrNull()
+                if (priority == null) {
+                    dialogBinding.tilDialogPriority.error = getString(R.string.error_server_priority)
+                    return@setOnClickListener
+                }
+
+                val updated = ServerConfig(
+                    id = existing?.id ?: ServerConfig(name = trimmedName, serverAddr = normalizedAddr).id,
+                    enabled = existing?.enabled ?: true,
+                    name = trimmedName,
+                    serverAddr = normalizedAddr,
+                    token = dialogBinding.etDialogToken.text?.toString().orEmpty(),
+                    tlsVerify = dialogBinding.switchDialogTlsVerify.isChecked,
+                    priority = priority
+                )
+
+                if (existing == null) {
+                    servers.add(updated)
+                } else {
+                    val index = servers.indexOfFirst { it.id == existing.id }
+                    if (index >= 0) {
+                        servers[index] = updated
+                    } else {
+                        servers.add(updated)
+                    }
+                }
+
+                binding.tvServerListError.visibility = View.GONE
+                configStore.saveServers(servers.toList())
+                renderServerList()
+                dialog.dismiss()
+            }
+        }
+        serverEditDialog?.dismiss()
+        serverEditDialog = dialog
+        dialog.setOnDismissListener {
+            if (serverEditDialog === dialog) {
+                serverEditDialog = null
+            }
+        }
+        dialog.show()
+    }
+
+    private fun renderServerList() {
+        val editable = !latestSnapshot.running
+        binding.btnAddServer.isEnabled = editable
+        binding.tvEmptyServers.visibility = if (servers.isEmpty()) View.VISIBLE else View.GONE
+
+        val statusByName = latestSnapshot.serverStatuses.associateBy { it.name }
+        binding.layoutServerList.removeAllViews()
+
+        for (server in servers) {
+            val itemBinding = ItemServerBinding.inflate(layoutInflater, binding.layoutServerList, false)
+            itemBinding.tvServerTitle.text = getString(R.string.server_title_format, server.name, server.priority)
+
+            val runtimeStatus = statusByName[server.name]
+            val (dotColorRes, subtitle) = resolveServerDisplay(server, runtimeStatus)
+            itemBinding.viewServerDot.backgroundTintList = ContextCompat.getColorStateList(this, dotColorRes)
+            itemBinding.tvServerSubtitle.text = subtitle
+
+            itemBinding.switchServerEnabled.setOnCheckedChangeListener(null)
+            itemBinding.switchServerEnabled.isChecked = server.enabled
+            itemBinding.switchServerEnabled.isEnabled = editable
+            itemBinding.switchServerEnabled.setOnCheckedChangeListener { _, isChecked ->
+                val index = servers.indexOfFirst { it.id == server.id }
+                if (index >= 0) {
+                    servers[index] = servers[index].copy(enabled = isChecked)
+                    binding.tvServerListError.visibility = View.GONE
+                    configStore.saveServers(servers.toList())
+                    renderServerList()
+                }
+            }
+
+            itemBinding.root.isEnabled = editable
+            itemBinding.root.isClickable = editable
+            if (editable) {
+                itemBinding.root.setOnClickListener {
+                    showServerEditDialog(server)
+                }
+            } else {
+                itemBinding.root.setOnClickListener(null)
+            }
+
+            binding.layoutServerList.addView(itemBinding.root)
+        }
+    }
+
+    private fun resolveServerDisplay(
+        server: ServerConfig,
+        runtimeStatus: ServerRuntimeStatus?
+    ): Pair<Int, String> {
+        if (!server.enabled || runtimeStatus == null) {
+            return R.color.status_stopped to server.serverAddr
+        }
+        if (runtimeStatus.alive) {
+            val text = "${server.serverAddr} · ${getString(R.string.server_status_online)}"
+            return R.color.status_connected to text
+        }
+        if (!runtimeStatus.probed) {
+            val text = "${server.serverAddr} · ${getString(R.string.server_status_checking)}"
+            return R.color.status_connecting to text
+        }
+        val errorText = resolveRuntimeErrorShort(runtimeStatus.errorCode).ifEmpty { getString(R.string.server_status_offline) }
+        return R.color.status_error to "${server.serverAddr} · $errorText"
+    }
+
+    private fun resolveRuntimeErrorShort(errorCode: String): String {
+        return when (errorCode) {
+            "err_auth" -> getString(R.string.err_auth_short)
+            "err_cert" -> getString(R.string.err_cert_short)
+            "err_tls" -> getString(R.string.err_tls_short)
+            "err_timeout" -> getString(R.string.err_timeout_short)
+            "err_connect" -> getString(R.string.err_connect_short)
+            else -> ""
         }
     }
 
     private fun handleConnectClick() {
-        binding.tilServerAddr.error = null
+        binding.tvServerListError.visibility = View.GONE
         binding.tilLocalRules.error = null
         binding.tilCustomDns.error = null
+        binding.tilFailThreshold.error = null
+        binding.tilProbeInterval.error = null
 
-        val rawServerAddr = binding.etServerAddr.text?.toString().orEmpty()
-        val normalizedServerAddr = ConfigValidator.normalizeServerAddr(rawServerAddr)
-        if (normalizedServerAddr == null) {
-            binding.tilServerAddr.error = getString(R.string.error_server_addr)
+        val enabledServers = servers.filter { it.enabled }
+        if (enabledServers.isEmpty()) {
+            binding.tvServerListError.text = getString(R.string.error_no_servers)
+            binding.tvServerListError.visibility = View.VISIBLE
+            return
+        }
+
+        val failThreshold = ConfigValidator.normalizeFailThreshold(binding.etFailThreshold.text?.toString().orEmpty())
+        if (failThreshold == null) {
+            setAdvancedExpanded(true)
+            binding.tilFailThreshold.error = getString(R.string.error_fail_threshold)
+            return
+        }
+
+        val probeInterval = ConfigValidator.normalizeProbeInterval(binding.etProbeInterval.text?.toString().orEmpty())
+        if (probeInterval == null) {
+            setAdvancedExpanded(true)
+            binding.tilProbeInterval.error = getString(R.string.error_probe_interval)
             return
         }
 
@@ -174,15 +395,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         val config = TunnelConfig(
-            serverAddr = normalizedServerAddr,
-            token = binding.etToken.text?.toString().orEmpty(),
+            servers = servers.toList(),
             localRules = binding.etLocalRules.text?.toString().orEmpty(),
-            tlsVerify = binding.switchTlsVerify.isChecked,
             customDns = normalizedCustomDns,
-            forceCustomDns = forceCustomDns
+            forceCustomDns = forceCustomDns,
+            failThreshold = failThreshold,
+            probeInterval = probeInterval
         )
         configStore.save(config)
-        binding.etServerAddr.setText(normalizedServerAddr)
+        binding.etFailThreshold.setText(failThreshold.toString())
+        binding.etProbeInterval.setText(probeInterval)
         binding.etCustomDns.setText(normalizedCustomDns)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -213,13 +435,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderState(snapshot: TunnelState.Snapshot) {
+        latestSnapshot = snapshot
         val editable = !snapshot.running
-        binding.etServerAddr.isEnabled = editable
-        binding.etToken.isEnabled = editable
+        if (!editable) {
+            serverEditDialog?.dismiss()
+        }
         binding.etLocalRules.isEnabled = editable
         binding.etCustomDns.isEnabled = editable
+        binding.etFailThreshold.isEnabled = editable
+        binding.etProbeInterval.isEnabled = editable
         binding.switchForceCustomDns.isEnabled = editable
-        binding.switchTlsVerify.isEnabled = editable
 
         when {
             snapshot.statusCode == StatusCode.STARTING -> {
@@ -243,7 +468,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (snapshot.statusCode == StatusCode.ERR_INVALID_DNS ||
-            snapshot.statusCode == StatusCode.ERR_LOCAL_RULES
+            snapshot.statusCode == StatusCode.ERR_LOCAL_RULES ||
+            snapshot.statusCode == StatusCode.ERR_INVALID_CONFIG
         ) {
             setAdvancedExpanded(true)
         }
@@ -264,11 +490,15 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.status_checking),
                 R.color.status_connecting
             )
-            StatusCode.CONNECTED -> Triple(
-                getString(R.string.status_connected),
-                "",
-                R.color.status_connected
-            )
+            StatusCode.CONNECTED -> {
+                val connectedTitle = if (snapshot.serverStatuses.size > 1) {
+                    val onlineCount = snapshot.serverStatuses.count { it.alive }
+                    getString(R.string.status_connected_summary, onlineCount, snapshot.serverStatuses.size)
+                } else {
+                    getString(R.string.status_connected)
+                }
+                Triple(connectedTitle, "", R.color.status_connected)
+            }
             StatusCode.ERR_AUTH -> Triple(
                 getString(R.string.err_auth_short),
                 getString(R.string.err_auth_detail),
@@ -294,9 +524,19 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.err_connect_detail),
                 R.color.status_error
             )
+            StatusCode.ERR_NO_SERVERS -> Triple(
+                getString(R.string.status_error),
+                getString(R.string.error_no_servers),
+                R.color.status_error
+            )
             StatusCode.ERR_INVALID_SERVER -> Triple(
                 getString(R.string.status_error),
-                getString(R.string.error_server_addr),
+                getString(R.string.error_invalid_server_config),
+                R.color.status_error
+            )
+            StatusCode.ERR_INVALID_CONFIG -> Triple(
+                getString(R.string.status_error),
+                getString(R.string.error_invalid_config),
                 R.color.status_error
             )
             StatusCode.ERR_INVALID_DNS -> Triple(
@@ -340,6 +580,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvStatusDetail.visibility = View.VISIBLE
             binding.tvStatusDetail.text = detail
         }
+
+        renderServerList()
     }
 
     companion object {
