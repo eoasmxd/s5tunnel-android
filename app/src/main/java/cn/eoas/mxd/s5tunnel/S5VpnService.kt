@@ -111,7 +111,7 @@ class S5VpnService : VpnService() {
 
         val serverArray = JSONArray()
         val seenNames = HashSet<String>(enabledServers.size)
-        for (server in enabledServers) {
+        for ((index, server) in enabledServers.withIndex()) {
             val trimmedName = server.name.trim()
             if (!ConfigValidator.isValidServerName(trimmedName) || !seenNames.add(trimmedName)) {
                 Log.e(TAG, "Invalid or duplicate server name in stored config: ${server.name}")
@@ -130,7 +130,7 @@ class S5VpnService : VpnService() {
                     .put("server_addr", normalizedAddr)
                     .put("token", server.token)
                     .put("tls_verify", server.tlsVerify)
-                    .put("priority", server.priority)
+                    .put("priority", index)
             )
         }
 

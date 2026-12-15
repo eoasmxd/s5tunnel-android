@@ -14,8 +14,7 @@ data class ServerConfig(
     val name: String,
     val serverAddr: String,
     val token: String = "",
-    val tlsVerify: Boolean = false,
-    val priority: Int = ConfigStore.DEFAULT_SERVER_PRIORITY
+    val tlsVerify: Boolean = false
 )
 
 data class TunnelConfig(
@@ -248,7 +247,6 @@ class ConfigStore(context: Context) {
                 .put("server_addr", server.serverAddr.trim())
                 .put("token", server.token)
                 .put("tls_verify", server.tlsVerify)
-                .put("priority", server.priority)
             jsonArray.put(serverJson)
         }
         return jsonArray.toString()
@@ -270,8 +268,7 @@ class ConfigStore(context: Context) {
                         name = name,
                         serverAddr = serverAddr,
                         token = serverJson.optString("token"),
-                        tlsVerify = serverJson.optBoolean("tls_verify", false),
-                        priority = serverJson.optInt("priority", DEFAULT_SERVER_PRIORITY)
+                        tlsVerify = serverJson.optBoolean("tls_verify", false)
                     )
                 )
             }
@@ -290,7 +287,6 @@ class ConfigStore(context: Context) {
         private const val KEY_FAIL_THRESHOLD = "fail_threshold"
         private const val KEY_PROBE_INTERVAL = "probe_interval"
         const val DEFAULT_DNS = "223.5.5.5, 8.8.8.8"
-        const val DEFAULT_SERVER_PRIORITY = 10
         const val DEFAULT_FAIL_THRESHOLD = 10
         const val DEFAULT_PROBE_INTERVAL = "5m"
     }
