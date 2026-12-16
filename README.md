@@ -12,7 +12,7 @@ The Android client for [S5Tunnel](https://github.com/eoasmxd/s5tunnel) (Android 
 2. Install the APK on your Android device and fill in:
    - **Server Address**: e.g. `home.yourdomain.com:3017`
    - **Token**: matching `token` in `s5ts.ini` (leave empty if none is configured)
-   - **Local PAC Rules (Optional)**: leave empty to sync server PAC only, or add local IPv4 / CIDR / domain / `[proxy]` / `[direct]` overrides
+   - **Local PAC Rules (Optional)**: leave empty to use server PAC rules only (unmatched traffic defaults to direct), or add local IPv4 / CIDR / domain / `[proxy]` / `[direct]` rules
    - **Upstream DNS & Force Custom DNS**: when domain rules are active, uses system DNS by default and falls back to custom DNS if unavailable, or always uses custom DNS when forced
    - **Verify Server TLS Certificate**: keep disabled for `s5ts` self-signed certificates; enable when using a trusted CA-signed domain certificate
 3. Tap **Connect**, grant VPN permission, and access private services by IP or private domain (e.g. `http://192.168.1.100:8123` or `http://ha.home.arpa:8123`).
