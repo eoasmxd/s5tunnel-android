@@ -19,7 +19,6 @@ type ipRange struct {
 type compiledServerPAC struct {
 	directDomains map[string]struct{}
 	proxyDomains  map[string]struct{}
-	defaultProxy  bool
 }
 
 type pacMatcher struct {
@@ -28,7 +27,7 @@ type pacMatcher struct {
 	serverGroups       atomic.Pointer[[]compiledServerPAC]
 }
 
-// parseLocalRules 解析本地规则，无分段头时默认视为 [proxy] 规则列表，并清空默认动作以保持服务端优先兜底。
+// parseLocalRules 解析本地规则，无分段头时默认视为 [proxy] 规则列表，并忽略默认动作。
 // parseLocalRules parses local rules under [proxy] when no section header is present and clears any default action.
 func parseLocalRules(raw string) (tunnel.PACRules, error) {
 	trimmed := strings.TrimSpace(raw)
@@ -79,7 +78,6 @@ func compileServerPACGroups(groups []tunnel.ServerPACGroup) []compiledServerPAC 
 		compiled = append(compiled, compiledServerPAC{
 			directDomains: toDomainSet(group.Rules.DirectDomains),
 			proxyDomains:  toDomainSet(group.Rules.ProxyDomains),
-			defaultProxy:  group.Rules.DefaultAction == "proxy",
 		})
 	}
 	return compiled
@@ -90,15 +88,15 @@ func needsDNS(local tunnel.PACRules, groups []tunnel.ServerPACGroup) bool {
 		return true
 	}
 	for _, group := range groups {
-		if len(group.Rules.ProxyDomains) > 0 || group.Rules.DefaultAction == "proxy" {
+		if len(group.Rules.ProxyDomains) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// shouldProxyDomain 按本地规则优先、各在线服务端独立排除并聚合兜底的规则判定域名是否走隧道。
-// shouldProxyDomain evaluates whether a domain should enter the tunnel with local precedence and per-server isolation.
+// shouldProxyDomain 按本地规则优先、各在线服务端独立排除且未命中默认直连的规则判定域名是否走隧道。
+// shouldProxyDomain evaluates whether a domain should enter the tunnel with local precedence, per-server isolation, and default direct fallback.
 func (m *pacMatcher) shouldProxyDomain(host string) bool {
 	normalized := normalizeDomain(host)
 	if normalized == "" || normalized == "localhost" {
@@ -114,7 +112,6 @@ func (m *pacMatcher) shouldProxyDomain(host string) bool {
 		return true
 	}
 
-	serverDefaultProxy := false
 	if groupsPtr := m.serverGroups.Load(); groupsPtr != nil {
 		for _, group := range *groupsPtr {
 			if matchDomainSet(normalized, group.directDomains) {
@@ -123,13 +120,10 @@ func (m *pacMatcher) shouldProxyDomain(host string) bool {
 			if matchDomainSet(normalized, group.proxyDomains) {
 				return true
 			}
-			if group.defaultProxy {
-				serverDefaultProxy = true
-			}
 		}
 	}
 
-	return serverDefaultProxy
+	return false
 }
 
 func toDomainSet(domains []string) map[string]struct{} {
@@ -182,7 +176,6 @@ func computeIPv4Routes(local tunnel.PACRules, groups []tunnel.ServerPACGroup, pr
 		}
 	}
 
-	allIPv4 := []ipRange{{start: 0, end: 0xFFFFFFFF}}
 	localDirect := networksToRanges(local.DirectNetworks)
 	localProxy := networksToRanges(local.ProxyNetworks)
 	localPart := subtractRanges(localProxy, localDirect)
@@ -190,12 +183,8 @@ func computeIPv4Routes(local tunnel.PACRules, groups []tunnel.ServerPACGroup, pr
 	var serverParts []ipRange
 	for _, group := range groups {
 		groupDirect := networksToRanges(group.Rules.DirectNetworks)
-		if group.Rules.DefaultAction == "proxy" {
-			serverParts = append(serverParts, subtractRanges(allIPv4, groupDirect)...)
-		} else {
-			groupProxy := networksToRanges(group.Rules.ProxyNetworks)
-			serverParts = append(serverParts, subtractRanges(groupProxy, groupDirect)...)
-		}
+		groupProxy := networksToRanges(group.Rules.ProxyNetworks)
+		serverParts = append(serverParts, subtractRanges(groupProxy, groupDirect)...)
 	}
 	serverCombined := subtractRanges(mergeRanges(serverParts), localDirect)
 	included := mergeRanges(append(serverCombined, localPart...))
