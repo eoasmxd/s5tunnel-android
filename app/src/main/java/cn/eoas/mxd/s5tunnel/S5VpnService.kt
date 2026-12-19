@@ -119,8 +119,14 @@ class S5VpnService : VpnService() {
                 return
             }
             val normalizedAddr = ConfigValidator.normalizeServerAddr(server.serverAddr)
-            if (normalizedAddr == null) {
-                Log.e(TAG, "Invalid server address in stored config: ${server.serverAddr}")
+            if (normalizedAddr == null || server.serverPort !in 1..65535) {
+                Log.e(TAG, "Invalid server addr or port in stored config: ${server.serverAddr}:${server.serverPort}")
+                failStart(StatusCode.ERR_INVALID_SERVER)
+                return
+            }
+            val normalizedSni = ConfigValidator.normalizeServerSni(server.serverSni)
+            if (normalizedSni == null) {
+                Log.e(TAG, "Invalid server SNI in stored config: ${server.serverSni}")
                 failStart(StatusCode.ERR_INVALID_SERVER)
                 return
             }
@@ -128,6 +134,8 @@ class S5VpnService : VpnService() {
                 JSONObject()
                     .put("name", trimmedName)
                     .put("server_addr", normalizedAddr)
+                    .put("server_port", server.serverPort)
+                    .put("server_sni", normalizedSni)
                     .put("token", server.token)
                     .put("tls_verify", server.tlsVerify)
                     .put("priority", index)

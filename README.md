@@ -10,7 +10,9 @@ The Android client for [S5Tunnel](https://github.com/eoasmxd/s5tunnel) (Android 
 
 1. Deploy and start `S5Tunnel Server` (`s5ts`, see [S5Tunnel](https://github.com/eoasmxd/s5tunnel)).
 2. Install the APK on your Android device and fill in:
-   - **Server Address**: e.g. `home.yourdomain.com:3017`
+   - **Server Address**: e.g. `home.yourdomain.com` or server IP
+   - **Server Port**: e.g. `3017`
+   - **TLS SNI (Optional)**: hostname sent in TLS SNI; defaults to Server Address when empty
    - **Token**: matching `token` in `s5ts.ini` (leave empty if none is configured)
    - **Local PAC Rules (Optional)**: leave empty to use server PAC rules only (unmatched traffic defaults to direct), or add local IPv4 / CIDR / domain / `[proxy]` / `[direct]` rules
    - **Upstream DNS & Force Custom DNS**: when domain rules are active, uses system DNS by default and falls back to custom DNS if unavailable, or always uses custom DNS when forced

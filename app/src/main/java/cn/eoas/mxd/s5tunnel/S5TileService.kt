@@ -86,7 +86,10 @@ class S5TileService : TileService() {
             if (!ConfigValidator.isValidServerName(trimmedName) || !seenNames.add(trimmedName)) {
                 return false
             }
-            if (ConfigValidator.normalizeServerAddr(server.serverAddr) == null) {
+            if (ConfigValidator.normalizeServerAddr(server.serverAddr) == null || server.serverPort !in 1..65535) {
+                return false
+            }
+            if (ConfigValidator.normalizeServerSni(server.serverSni) == null) {
                 return false
             }
         }
