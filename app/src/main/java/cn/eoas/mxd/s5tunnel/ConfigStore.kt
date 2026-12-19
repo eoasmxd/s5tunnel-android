@@ -13,9 +13,13 @@ data class ServerConfig(
     val enabled: Boolean = true,
     val name: String,
     val serverAddr: String,
+    val serverPort: Int = ConfigStore.DEFAULT_SERVER_PORT,
+    val serverSni: String = "",
     val token: String = "",
     val tlsVerify: Boolean = false
-)
+) {
+    fun endpoint(): String = ConfigValidator.formatServerEndpoint(serverAddr, serverPort)
+}
 
 data class TunnelConfig(
     val servers: List<ServerConfig>,
@@ -30,6 +34,7 @@ object ConfigValidator {
 
     private const val MIN_PROBE_INTERVAL_SECONDS = 10L
     private const val MAX_PROBE_INTERVAL_SECONDS = 86400L
+    private const val MAX_DOMAIN_LABEL_LENGTH = 63
     private val durationSegmentRegex = Regex("(\\d+)([smh])")
 
     fun isValidServerName(raw: String): Boolean {
@@ -84,44 +89,63 @@ object ConfigValidator {
 
     fun normalizeServerAddr(raw: String): String? {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) {
             return null
         }
-
-        val host: String
-        val portStr: String
         if (trimmed.startsWith("[")) {
-            val closeIdx = trimmed.indexOf(']')
-            if (closeIdx <= 1 || closeIdx + 2 > trimmed.length || trimmed[closeIdx + 1] != ':') {
+            if (!trimmed.endsWith("]")) {
                 return null
             }
-            host = trimmed.substring(1, closeIdx)
-            portStr = trimmed.substring(closeIdx + 2)
-            if (!isValidIpv6Literal(host)) {
-                return null
-            }
-            val port = portStr.toIntOrNull() ?: return null
-            if (port !in 1..65535) {
-                return null
-            }
-            return "[$host]:$port"
+            val inner = trimmed.substring(1, trimmed.length - 1)
+            return if (isValidIpv6Literal(inner)) inner else null
         }
+        if (trimmed.contains(':')) {
+            return if (isValidIpv6Literal(trimmed)) trimmed else null
+        }
+        return trimmed
+    }
 
-        val colonIdx = trimmed.lastIndexOf(':')
-        if (colonIdx <= 0 || colonIdx == trimmed.length - 1) {
-            return null
+    fun normalizeServerPort(raw: String): Int? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            return ConfigStore.DEFAULT_SERVER_PORT
         }
-        host = trimmed.substring(0, colonIdx).trim()
-        portStr = trimmed.substring(colonIdx + 1).trim()
-        if (host.isEmpty() || host.contains(':') || host.any { it.isWhitespace() }) {
-            return null
-        }
+        val port = trimmed.toIntOrNull() ?: return null
+        return if (port in 1..65535) port else null
+    }
 
-        val port = portStr.toIntOrNull() ?: return null
-        if (port !in 1..65535) {
+    // normalizeServerSni 校验并归一化单个精确 SNI 主机名，禁止通配符与字面 IP。
+    // normalizeServerSni validates and normalizes a single exact SNI hostname, rejecting wildcards and literal IPs.
+    fun normalizeServerSni(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            return ""
+        }
+        val normalized = trimmed.lowercase().removeSuffix(".")
+        if (normalized.isEmpty() || normalized.any { it.isWhitespace() || it == ',' || it == '*' || it == ':' }) {
             return null
         }
-        return "$host:$port"
+        if (isValidIpv4Literal(normalized)) {
+            return null
+        }
+        val labels = normalized.split('.')
+        for (label in labels) {
+            if (label.isEmpty() || label.length > MAX_DOMAIN_LABEL_LENGTH) {
+                return null
+            }
+            if (label.first() == '-' || label.last() == '-') {
+                return null
+            }
+            if (!label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }) {
+                return null
+            }
+        }
+        return normalized
+    }
+
+    fun formatServerEndpoint(host: String, port: Int): String {
+        val cleanHost = host.trim().removePrefix("[").removeSuffix("]")
+        return if (cleanHost.contains(':')) "[$cleanHost]:$port" else "$cleanHost:$port"
     }
 
     fun normalizeDnsServers(raw: String): String? {
@@ -245,6 +269,8 @@ class ConfigStore(context: Context) {
                 .put("enabled", server.enabled)
                 .put("name", server.name.trim())
                 .put("server_addr", server.serverAddr.trim())
+                .put("server_port", server.serverPort)
+                .put("server_sni", server.serverSni.trim())
                 .put("token", server.token)
                 .put("tls_verify", server.tlsVerify)
             jsonArray.put(serverJson)
@@ -261,12 +287,15 @@ class ConfigStore(context: Context) {
                 val id = serverJson.optString("id").ifBlank { UUID.randomUUID().toString() }
                 val name = serverJson.optString("name")
                 val serverAddr = serverJson.optString("server_addr")
+                val serverPort = serverJson.optInt("server_port", DEFAULT_SERVER_PORT)
                 servers.add(
                     ServerConfig(
                         id = id,
                         enabled = serverJson.optBoolean("enabled", true),
                         name = name,
                         serverAddr = serverAddr,
+                        serverPort = serverPort,
+                        serverSni = serverJson.optString("server_sni"),
                         token = serverJson.optString("token"),
                         tlsVerify = serverJson.optBoolean("tls_verify", false)
                     )
@@ -286,6 +315,7 @@ class ConfigStore(context: Context) {
         private const val KEY_FORCE_CUSTOM_DNS = "force_custom_dns"
         private const val KEY_FAIL_THRESHOLD = "fail_threshold"
         private const val KEY_PROBE_INTERVAL = "probe_interval"
+        const val DEFAULT_SERVER_PORT = 3017
         const val DEFAULT_DNS = "223.5.5.5, 8.8.8.8"
         const val DEFAULT_FAIL_THRESHOLD = 10
         const val DEFAULT_PROBE_INTERVAL = "5m"

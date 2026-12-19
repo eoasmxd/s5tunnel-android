@@ -10,7 +10,9 @@
 
 1. 部署并启动 `S5Tunnel Server`（`s5ts`，参见 [S5Tunnel](https://github.com/eoasmxd/s5tunnel)）。
 2. 在手机上安装 APK，打开后填写：
-   - **服务端地址**：例如 `home.yourdomain.com:3017`
+   - **服务端地址**：例如 `home.yourdomain.com` 或服务器 IP
+   - **服务端端口**：例如 `3017`
+   - **TLS SNI（可选）**：连接服务端时发送的 SNI 主机名，留空默认跟随服务端地址
    - **认证密码（Token）**：与服务端 `s5ts.ini` 一致（服务端未设置时可留空）
    - **本地 PAC 规则（可选）**：留空即仅使用服务端分流规则（未命中默认直连）；也可按行补充 IPv4、CIDR、域名或 `[proxy]` / `[direct]` 分段
    - **上游 DNS 与强制自定义 DNS**：启用域名分流时，默认优先使用当前物理网络系统 DNS（取不到时回退所填 DNS）；勾选“强制使用自定义 DNS”则始终使用所填 DNS

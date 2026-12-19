@@ -70,6 +70,8 @@ type prepareConfigInput struct {
 type serverConfigInput struct {
 	Name       string `json:"name"`
 	ServerAddr string `json:"server_addr"`
+	ServerPort int    `json:"server_port"`
+	ServerSNI  string `json:"server_sni"`
 	Token      string `json:"token"`
 	TLSVerify  bool   `json:"tls_verify"`
 	Priority   int    `json:"priority"`
@@ -125,14 +127,23 @@ func PreparePlan(configJSON string) *RoutePlan {
 		}
 		seenNames[name] = struct{}{}
 
-		normalizedAddr, err := normalizeServerAddr(server.ServerAddr)
+		normalizedAddr, err := normalizeServerEndpoint(server.ServerAddr, server.ServerPort)
 		if err != nil {
-			log.Printf("prepare plan invalid server address [%s]: %v", name, err)
+			log.Printf("prepare plan invalid server endpoint [%s]: %v", name, err)
 			return &RoutePlan{StatusCode: statusErrInvalidServer}
+		}
+		var normalizedSNI string
+		if strings.TrimSpace(server.ServerSNI) != "" {
+			normalizedSNI, err = tunnel.NormalizeExactSNI(server.ServerSNI)
+			if err != nil {
+				log.Printf("prepare plan invalid server_sni [%s]: %v", name, err)
+				return &RoutePlan{StatusCode: statusErrInvalidServer}
+			}
 		}
 		profiles = append(profiles, tunnel.ServerProfile{
 			Name:       name,
 			ServerAddr: normalizedAddr,
+			ServerSNI:  normalizedSNI,
 			Token:      server.Token,
 			TLSVerify:  server.TLSVerify,
 			Priority:   server.Priority,
@@ -593,20 +604,31 @@ func parseProbeInterval(raw string) (time.Duration, error) {
 	return interval, nil
 }
 
-func normalizeServerAddr(raw string) (string, error) {
-	addr := strings.TrimSpace(raw)
-	if addr == "" {
-		return "", errors.New("serverAddr cannot be empty")
+func normalizeServerEndpoint(rawAddr string, serverPort int) (string, error) {
+	addr := strings.TrimSpace(rawAddr)
+	if addr == "" || strings.ContainsAny(addr, " \t\r\n") {
+		return "", errors.New("server_addr cannot be empty or contain whitespace")
 	}
-	host, portStr, err := net.SplitHostPort(addr)
-	if err != nil || strings.TrimSpace(host) == "" {
-		return "", fmt.Errorf("invalid serverAddr: %s", addr)
+	if strings.HasPrefix(addr, "[") {
+		if !strings.HasSuffix(addr, "]") {
+			return "", fmt.Errorf("invalid server_addr: %s", addr)
+		}
+		inner := addr[1 : len(addr)-1]
+		ip := net.ParseIP(inner)
+		if ip == nil || ip.To4() != nil {
+			return "", fmt.Errorf("invalid IPv6 server_addr: %s", addr)
+		}
+		addr = inner
+	} else if strings.Contains(addr, ":") {
+		ip := net.ParseIP(addr)
+		if ip == nil || ip.To4() != nil {
+			return "", fmt.Errorf("server_addr should not include port: %s", addr)
+		}
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return "", fmt.Errorf("invalid server port: %s", portStr)
+	if serverPort < 1 || serverPort > 65535 {
+		return "", fmt.Errorf("invalid server_port: %d", serverPort)
 	}
-	return net.JoinHostPort(strings.TrimSpace(host), strconv.Itoa(port)), nil
+	return net.JoinHostPort(addr, strconv.Itoa(serverPort)), nil
 }
 
 func mergeServerStatuses(

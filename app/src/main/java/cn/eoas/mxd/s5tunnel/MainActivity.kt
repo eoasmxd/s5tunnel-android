@@ -186,8 +186,12 @@ class MainActivity : AppCompatActivity() {
         if (existing != null) {
             dialogBinding.etDialogName.setText(existing.name)
             dialogBinding.etDialogServerAddr.setText(existing.serverAddr)
+            dialogBinding.etDialogServerPort.setText(existing.serverPort.toString())
+            dialogBinding.etDialogServerSni.setText(existing.serverSni)
             dialogBinding.etDialogToken.setText(existing.token)
             dialogBinding.switchDialogTlsVerify.isChecked = existing.tlsVerify
+        } else {
+            dialogBinding.etDialogServerPort.setText(ConfigStore.DEFAULT_SERVER_PORT.toString())
         }
 
         val builder = MaterialAlertDialogBuilder(this)
@@ -216,6 +220,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 dialogBinding.tilDialogName.error = null
                 dialogBinding.tilDialogServerAddr.error = null
+                dialogBinding.tilDialogServerPort.error = null
+                dialogBinding.tilDialogServerSni.error = null
 
                 val rawName = dialogBinding.etDialogName.text?.toString().orEmpty()
                 val trimmedName = rawName.trim()
@@ -235,11 +241,31 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
+                val rawPort = dialogBinding.etDialogServerPort.text?.toString().orEmpty()
+                val normalizedPort = ConfigValidator.normalizeServerPort(rawPort)
+                if (normalizedPort == null) {
+                    dialogBinding.tilDialogServerPort.error = getString(R.string.error_server_port)
+                    return@setOnClickListener
+                }
+
+                val rawSni = dialogBinding.etDialogServerSni.text?.toString().orEmpty()
+                val normalizedSni = ConfigValidator.normalizeServerSni(rawSni)
+                if (normalizedSni == null) {
+                    dialogBinding.tilDialogServerSni.error = getString(R.string.error_server_sni)
+                    return@setOnClickListener
+                }
+
                 val updated = ServerConfig(
-                    id = existing?.id ?: ServerConfig(name = trimmedName, serverAddr = normalizedAddr).id,
+                    id = existing?.id ?: ServerConfig(
+                        name = trimmedName,
+                        serverAddr = normalizedAddr,
+                        serverPort = normalizedPort
+                    ).id,
                     enabled = existing?.enabled ?: true,
                     name = trimmedName,
                     serverAddr = normalizedAddr,
+                    serverPort = normalizedPort,
+                    serverSni = normalizedSni,
                     token = dialogBinding.etDialogToken.text?.toString().orEmpty(),
                     tlsVerify = dialogBinding.switchDialogTlsVerify.isChecked
                 )
@@ -348,19 +374,20 @@ class MainActivity : AppCompatActivity() {
         server: ServerConfig,
         runtimeStatus: ServerRuntimeStatus?
     ): Pair<Int, String> {
+        val displayEndpoint = server.endpoint()
         if (!server.enabled || runtimeStatus == null) {
-            return R.color.status_stopped to server.serverAddr
+            return R.color.status_stopped to displayEndpoint
         }
         if (runtimeStatus.alive) {
-            val text = "${server.serverAddr} · ${getString(R.string.server_status_online)}"
+            val text = "$displayEndpoint · ${getString(R.string.server_status_online)}"
             return R.color.status_connected to text
         }
         if (!runtimeStatus.probed) {
-            val text = "${server.serverAddr} · ${getString(R.string.server_status_checking)}"
+            val text = "$displayEndpoint · ${getString(R.string.server_status_checking)}"
             return R.color.status_connecting to text
         }
         val errorText = resolveRuntimeErrorShort(runtimeStatus.errorCode).ifEmpty { getString(R.string.server_status_offline) }
-        return R.color.status_error to "${server.serverAddr} · $errorText"
+        return R.color.status_error to "$displayEndpoint · $errorText"
     }
 
     private fun resolveRuntimeErrorShort(errorCode: String): String {

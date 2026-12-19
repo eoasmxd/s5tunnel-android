@@ -19,7 +19,11 @@
     <string name="label_server_name">Name</string>
     <string name="hint_server_name">home</string>
     <string name="label_server_addr">Server Address</string>
-    <string name="hint_server_addr">home.yourdomain.com:3017</string>
+    <string name="hint_server_addr">home.yourdomain.com</string>
+    <string name="label_server_port">Server Port</string>
+    <string name="hint_server_port">3017</string>
+    <string name="label_server_sni">TLS SNI</string>
+    <string name="hint_server_sni">Optional</string>
     <string name="label_token">Token</string>
     <string name="hint_token">Optional</string>
     <string name="label_local_rules">Local PAC Rules</string>
@@ -66,7 +70,9 @@
     <string name="error_no_servers">Please add and enable at least one server</string>
     <string name="error_server_name">Cannot be empty or contain spaces, /, [, or ]</string>
     <string name="error_duplicate_server_name">Server name already exists</string>
-    <string name="error_server_addr">Invalid address (use host:port)</string>
+    <string name="error_server_addr">Enter a valid host or IP without port</string>
+    <string name="error_server_port">Port must be between 1 and 65535</string>
+    <string name="error_server_sni">Enter a single hostname without wildcards or IP</string>
     <string name="error_invalid_server_config">Invalid or duplicate server configuration</string>
     <string name="error_fail_threshold">Must be an integer &gt;= 1</string>
     <string name="error_probe_interval">Must be between 10s and 24h (e.g. 5m, 300s)</string>
