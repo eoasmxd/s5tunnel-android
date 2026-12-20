@@ -13,7 +13,7 @@ data class ServerConfig(
     val enabled: Boolean = true,
     val name: String,
     val serverAddr: String,
-    val serverPort: Int = ConfigStore.DEFAULT_SERVER_PORT,
+    val serverPort: Int,
     val serverSni: String = "",
     val token: String = "",
     val tlsVerify: Boolean = false
@@ -108,7 +108,7 @@ object ConfigValidator {
     fun normalizeServerPort(raw: String): Int? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) {
-            return ConfigStore.DEFAULT_SERVER_PORT
+            return null
         }
         val port = trimmed.toIntOrNull() ?: return null
         return if (port in 1..65535) port else null
@@ -287,7 +287,7 @@ class ConfigStore(context: Context) {
                 val id = serverJson.optString("id").ifBlank { UUID.randomUUID().toString() }
                 val name = serverJson.optString("name")
                 val serverAddr = serverJson.optString("server_addr")
-                val serverPort = serverJson.optInt("server_port", DEFAULT_SERVER_PORT)
+                val serverPort = serverJson.optInt("server_port", 0)
                 servers.add(
                     ServerConfig(
                         id = id,
@@ -315,7 +315,6 @@ class ConfigStore(context: Context) {
         private const val KEY_FORCE_CUSTOM_DNS = "force_custom_dns"
         private const val KEY_FAIL_THRESHOLD = "fail_threshold"
         private const val KEY_PROBE_INTERVAL = "probe_interval"
-        const val DEFAULT_SERVER_PORT = 3017
         const val DEFAULT_DNS = "223.5.5.5, 8.8.8.8"
         const val DEFAULT_FAIL_THRESHOLD = 10
         const val DEFAULT_PROBE_INTERVAL = "5m"
