@@ -186,12 +186,12 @@ class MainActivity : AppCompatActivity() {
         if (existing != null) {
             dialogBinding.etDialogName.setText(existing.name)
             dialogBinding.etDialogServerAddr.setText(existing.serverAddr)
-            dialogBinding.etDialogServerPort.setText(existing.serverPort.toString())
+            if (existing.serverPort > 0) {
+                dialogBinding.etDialogServerPort.setText(existing.serverPort.toString())
+            }
             dialogBinding.etDialogServerSni.setText(existing.serverSni)
             dialogBinding.etDialogToken.setText(existing.token)
             dialogBinding.switchDialogTlsVerify.isChecked = existing.tlsVerify
-        } else {
-            dialogBinding.etDialogServerPort.setText(ConfigStore.DEFAULT_SERVER_PORT.toString())
         }
 
         val builder = MaterialAlertDialogBuilder(this)
