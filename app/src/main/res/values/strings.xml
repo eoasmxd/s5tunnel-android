@@ -19,7 +19,7 @@
     <string name="label_server_name">Name</string>
     <string name="hint_server_name">home</string>
     <string name="label_server_addr">Server Address</string>
-    <string name="hint_server_addr">home.yourdomain.com</string>
+    <string name="hint_server_addr">home.example.com</string>
     <string name="label_server_port">Server Port</string>
     <string name="hint_server_port">3017</string>
     <string name="label_server_sni">TLS SNI</string>
