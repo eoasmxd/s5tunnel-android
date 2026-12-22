@@ -19,7 +19,7 @@
     <string name="label_server_name">名称</string>
     <string name="hint_server_name">home</string>
     <string name="label_server_addr">服务端地址</string>
-    <string name="hint_server_addr">home.yourdomain.com</string>
+    <string name="hint_server_addr">home.example.com</string>
     <string name="label_server_port">服务端端口</string>
     <string name="hint_server_port">3017</string>
     <string name="label_server_sni">TLS SNI</string>
